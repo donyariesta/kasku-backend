@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\ExpenseDebtController;
 use App\Http\Controllers\Api\FundsAccountController;
 use App\Http\Controllers\Api\FundsTransferController;
 use App\Http\Controllers\Api\GroupController;
@@ -9,6 +10,7 @@ use App\Http\Controllers\Api\IuranController;
 use App\Http\Controllers\Api\JobMonitorController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\MemberLoanController;
+use App\Http\Controllers\Api\PartnerController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PublicReportController;
 use App\Http\Controllers\Api\ReportController;
@@ -76,6 +78,16 @@ Route::middleware('api.auth')->group(function (): void {
     Route::post('expenses', [ExpenseController::class, 'store']);
     Route::put('expenses/{expense}', [ExpenseController::class, 'update']);
     Route::delete('expenses/{expense}', [ExpenseController::class, 'destroy']);
+
+    Route::get('partners', [PartnerController::class, 'index']);
+    Route::post('partners', [PartnerController::class, 'store']);
+    Route::put('partners/{partnerId}', [PartnerController::class, 'update']);
+    Route::delete('partners/{partnerId}', [PartnerController::class, 'destroy']);
+    Route::get('expense-debts', [ExpenseDebtController::class, 'index']);
+    Route::get('expense-debts/payable', [ExpenseDebtController::class, 'payable']);
+    Route::post('expense-debts', [ExpenseDebtController::class, 'store']);
+    Route::put('expense-debts/{debtId}', [ExpenseDebtController::class, 'update']);
+    Route::delete('expense-debts/{debtId}', [ExpenseDebtController::class, 'destroy']);
 
     Route::get('users', [UserController::class, 'index']);
     Route::post('users', [UserController::class, 'store']);

@@ -13,6 +13,7 @@ use App\Models\Payment;
 use App\Models\Tenant;
 use App\Models\PaymentBreakdown;
 use App\Models\PaymentMember;
+use App\Services\ExpenseDebtReportService;
 use App\Support\PaymentCode;
 use App\Support\Constants;
 use Carbon\Carbon;
@@ -22,6 +23,10 @@ use Illuminate\Support\Facades\Hash;
 
 class PublicReportController extends Controller
 {
+    public function __construct(private ExpenseDebtReportService $debtReport)
+    {
+    }
+
     public function show(Request $request, string $tenantSlug): JsonResponse
     {
         $payload = $request->validate([
@@ -221,6 +226,7 @@ class PublicReportController extends Controller
                 ->sortBy('type')
                 ->values()
                 ->all(),
+            'utangBelanja' => $this->debtReport->summaryUntil($tenantId, $monthEnd),
             'openingBalancesByAccount' => $openingBalances,
             'closingBalancesByAccount' => $closingBalances,
         ];
@@ -284,6 +290,7 @@ class PublicReportController extends Controller
                 ->values()
                 ->all(),
             'depositTransactions' => collect($depositRows)->sortBy('date')->values()->all(),
+            'expenseDebtTransactions' => $this->debtReport->transactionsBetween($tenantId, $monthStart, $monthEnd),
         ];
     }
 

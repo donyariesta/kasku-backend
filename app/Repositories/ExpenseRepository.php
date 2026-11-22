@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Support\TypeCode;
 use App\Models\Expense;
+use App\Models\ExpenseDebt;
 use Carbon\Carbon;
 
 class ExpenseRepository
@@ -15,7 +16,7 @@ class ExpenseRepository
             ->join('Type as t', 't.id', '=', 'e.typeId')
             ->where('e.tenantId', $tenantId);
 
-        if (!empty($year) && !empty($month)) {
+        if ($year && $month) {
             $monthStart = Carbon::create($year, $month, 1)->startOfDay();
             $monthEnd = Carbon::create($year, $month, 1)->endOfMonth()->endOfDay();
 
@@ -34,6 +35,7 @@ class ExpenseRepository
           ->with('expenseSourceOfFunds')
           ->with('member')
           ->with('type')
+          ->with('expenseDebt:id,name')
           ->orderByDesc('date');
 
         if ($filter['tenantId']) {
@@ -69,6 +71,8 @@ class ExpenseRepository
                 'type' => $expense->type->type ?? null,
                 'typeDescription' => $expense->type->description ?? null,
                 'status' => $expense->status ?? '-',
+                'expenseDebtId' => $expense->expenseDebtId,
+                'expenseDebtName' => $expense->expenseDebt->name ?? null,
             ];
         })->values()->all();
     }

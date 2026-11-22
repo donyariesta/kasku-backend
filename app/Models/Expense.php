@@ -24,6 +24,7 @@ class Expense extends Model
         'tenantId',
         'treasurerId',
         'memberId',
+        'expenseDebtId',
     ];
 
     protected $casts = [
@@ -45,5 +46,10 @@ class Expense extends Model
     public function type(): BelongsTo
     {
         return $this->belongsTo(Type::class, 'typeId');
+    }
+
+    public function expenseDebt(): BelongsTo
+    {
+        return $this->belongsTo(ExpenseDebt::class, 'expenseDebtId');
     }
 }

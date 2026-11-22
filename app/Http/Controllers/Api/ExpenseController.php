@@ -6,6 +6,7 @@ use App\Repositories\ExpenseRepository;
 use App\Models\FundsAccount;
 use App\Models\Expense;
 use App\Models\ExpenseSourceOfFunds;
+use App\Services\ExpenseDebtService;
 use App\Support\Roles;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -14,6 +15,10 @@ use Illuminate\Support\Facades\DB;
 
 class ExpenseController extends BaseApiController
 {
+    public function __construct(private ExpenseDebtService $debtService)
+    {
+    }
+
     public function index(Request $request): JsonResponse
     {
         $payload = $request->validate([
@@ -48,7 +53,12 @@ class ExpenseController extends BaseApiController
             'memberId' => 'nullable|uuid',
             'date' => 'nullable|date',
             'status' => 'nullable|string',
+            'expenseDebtId' => 'nullable|uuid',
         ]);
+
+        if (!empty($payload['expenseDebtId'])) {
+            return response()->json($this->debtService->recordPayment($tenantId, $payload, $request->user()));
+        }
 
         if ($error = $this->validateFundsAccount($tenantId, $payload['fundsAccountId'])) {
             return $error;
@@ -128,6 +138,12 @@ class ExpenseController extends BaseApiController
         }
 
         try {
+            $record = $query->first();
+            if ($record?->expenseDebtId) {
+                $this->debtService->deletePayment($record);
+                return response()->json(['success' => true]);
+            }
+
             $query->delete();
             return response()->json(['success' => true]);
         } catch (QueryException) {
