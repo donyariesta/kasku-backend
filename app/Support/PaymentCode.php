@@ -8,10 +8,11 @@ final class PaymentCode
     public const DONATION = 2;
     public const COLLECTIVE_PAYMENT = 3;
     public const SPONSORSHIP = 4;
+    public const DEBT_REPAYMENT = 5;
 
     public static function isValid(int $code): bool
     {
-        return in_array($code, [self::MONTHLY_PAYMENT, self::DONATION, self::COLLECTIVE_PAYMENT], true);
+        return in_array($code, [self::MONTHLY_PAYMENT, self::DONATION, self::COLLECTIVE_PAYMENT, self::DEBT_REPAYMENT], true);
     }
 
     public static function getOptions(): array
@@ -21,6 +22,7 @@ final class PaymentCode
             self::DONATION => 'Donation',
             self::SPONSORSHIP => 'Sponsorship',
             self::COLLECTIVE_PAYMENT => 'Collective Payment',
+            self::DEBT_REPAYMENT => 'Debt Repayment',
         ];
     }
 

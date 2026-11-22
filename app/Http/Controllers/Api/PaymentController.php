@@ -16,6 +16,7 @@ use App\Repositories\FundsAccountRepository;
 use App\Repositories\PaymentRepository;
 use App\Repositories\SettingRepository;
 use App\Support\PaymentCode;
+use App\Services\MemberLoanService;
 use App\Support\Roles;
 use App\Support\TypeCode;
 use App\Support\Constants;
@@ -287,6 +288,7 @@ class PaymentController extends BaseApiController
         $payload = $request->validate([
             'memberId' => 'required|uuid',
             'fundsAccountId' => 'required|uuid',
+            'loanId' => 'required_if:code,' . PaymentCode::DEBT_REPAYMENT . '|nullable|uuid',
             'amount' => 'required|numeric|min:0',
             'code' => 'nullable|integer|in:' . implode(',', array_keys(PaymentCode::getOptions())),
             'payorAlias' => 'nullable|string',
@@ -299,6 +301,19 @@ class PaymentController extends BaseApiController
 
         if ($error = $this->validateMember($tenantId, $payload['memberId'])) {
             return $error;
+        }
+
+        if ((int) ($payload['code'] ?? 0) === PaymentCode::DEBT_REPAYMENT) {
+            $payment = app(MemberLoanService::class)->repay($tenantId, $payload['loanId'], [
+                'memberId' => $payload['memberId'],
+                'fundsAccountId' => $payload['fundsAccountId'],
+                'amount' => $payload['amount'],
+                'date' => $payload['date'] ?? null,
+                'payorAlias' => $payload['payorAlias'] ?? null,
+                'notes' => $payload['notes'] ?? null,
+            ], $request->user());
+
+            return response()->json($payment->load(['member', 'breakdowns.fundsAccount']));
         }
 
         if ($error = $this->validateFundsAccount($tenantId, $payload['fundsAccountId'])) {
@@ -334,7 +349,7 @@ class PaymentController extends BaseApiController
             ]);
 
             $tenantType = $settingRepository->getSetting($tenantId, Constants::SETTING_TENANT_TYPE) ?? Constants::TENANT_TYPE_NEIGHBORHOOD;
-            if ($tenantType === Constants::TENANT_TYPE_NEIGHBORHOOD and $payload['code'] === PaymentCode::MONTHLY_PAYMENT) {
+            if ($tenantType === Constants::TENANT_TYPE_NEIGHBORHOOD and (int) ($payload['code'] ?? PaymentCode::MONTHLY_PAYMENT) === PaymentCode::MONTHLY_PAYMENT) {
                 $paymentAux = PaymentAux::create([
                     'tenantId' => $tenantId,
                     'paymentId' => $payment->id,
@@ -346,7 +361,7 @@ class PaymentController extends BaseApiController
                     'amountPerMember' => $payload['amount'],
                 ]);
 
-                $paymentRecord = $paymentRepository->getPaymentMemberRecord($tenantId, $payload['memberId'], $payload['year'], $payload['month']);
+                $paymentRecord = (new PaymentRepository())->getPaymentMemberRecord($tenantId, $payload['memberId'], $payload['year'], $payload['month']);
                 if (!$paymentRecord) {
                     PaymentMember::create([
                         'tenantId' => $tenantId,
@@ -430,6 +445,8 @@ class PaymentController extends BaseApiController
             $paymentRepository = new PaymentRepository();
             $paymentRepository->delete($request->user(), $payment);
             return response()->json(['success' => true]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
+            return response()->json(['error' => 'Payment not found.'], 404);
         } catch (QueryException) {
             return response()->json(['error' => 'Cannot delete payment: referenced by other records.'], 400);
         }

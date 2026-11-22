@@ -20,12 +20,13 @@ class FundsAccountRepository
             })->get();
     }
 
-    public function getBalanceUntil($tenantId, $date, $fundsAccountId = null)
+    public function getBalanceUntil($tenantId, $date, $fundsAccountId = null, bool $publicOnly = false)
     {
         $expenses = $this->getExpenseUntil($tenantId, $date, $fundsAccountId);
-        $payments = $this->getPaymentUntil($tenantId, $date, $fundsAccountId);
+        $payments = $this->getPaymentUntil($tenantId, $date, $fundsAccountId, $publicOnly);
         $transferTo = $this->getTransferToUntil($tenantId, $date, $fundsAccountId);
         $transferFrom = $this->getTransferFromUntil($tenantId, $date, $fundsAccountId);
+        $disbursements = app(MemberLoanRepository::class)->disbursedUntil($tenantId, $date, $fundsAccountId, $publicOnly);
 
         return FundsAccount::query()
             ->where('tenantId', $tenantId)
@@ -33,12 +34,13 @@ class FundsAccountRepository
                 $query->where('id', $fundsAccountId);
             })
             ->get()
-            ->map(function (FundsAccount $account) use ($expenses, $payments, $transferTo, $transferFrom, $date) {
+            ->map(function (FundsAccount $account) use ($expenses, $payments, $transferTo, $transferFrom, $disbursements, $date) {
                 $accountId = $account->id;
                 $expenseAmount = $expenses->get($accountId, 0);
                 $paymentAmount = $payments->get($accountId, 0);
                 $transferToAmount = $transferTo->get($accountId, 0);
                 $transferFromAmount = $transferFrom->get($accountId, 0);
+                $disbursementAmount = (float) $disbursements->get($accountId, 0);
 
                 return [
                     'isPublic' => empty($account->groupId),
@@ -51,7 +53,8 @@ class FundsAccountRepository
                     'paymentAmount' => $paymentAmount,
                     'transferToAmount' => $transferToAmount,
                     'transferFromAmount' => $transferFromAmount,
-                    'balance' => ($paymentAmount + $transferToAmount) - ($expenseAmount + $transferFromAmount),
+                    'disbursementAmount' => $disbursementAmount,
+                    'balance' => ($paymentAmount + $transferToAmount) - ($expenseAmount + $transferFromAmount + $disbursementAmount),
                 ];
             });
     }
@@ -82,7 +85,7 @@ class FundsAccountRepository
             ->get()->first()->id;
     }
 
-    private function getPaymentUntil($tenantId, $date, $fundsAccountId = null)
+    private function getPaymentUntil($tenantId, $date, $fundsAccountId = null, bool $publicOnly = false)
     {
         $depositFundsAccountId = $this->getDepositFundsAccountId($tenantId);
 
@@ -90,8 +93,10 @@ class FundsAccountRepository
             ->from('PaymentBreakdown as pb')
             ->join('Payment as p', 'p.id', '=', 'pb.paymentId')
             ->leftJoin('PaymentAux as pa', 'p.id', '=', 'pa.paymentId')
+            ->leftJoin('MemberLoan as ml', 'ml.id', '=', 'p.loanId')
             ->where('p.tenantId', $tenantId)
             ->where('p.date', '<=', $date)
+            ->when($publicOnly, fn ($query) => $query->where(fn ($q) => $q->whereNull('p.loanId')->orWhere('ml.isPublic', true)))
             ->when($fundsAccountId, function ($query) use ($fundsAccountId) {
                 $query->where('pb.fundsAccountId', $fundsAccountId);
             })

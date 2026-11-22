@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Repositories\ExpenseRepository;
+use App\Repositories\MemberLoanRepository;
 use App\Repositories\FundsAccountRepository;
 use App\Repositories\PaymentRepository;
 use App\Repositories\SettingRepository;
@@ -168,17 +169,32 @@ class PublicReportController extends Controller
         }
 
         $fundsAccountRepository = new FundsAccountRepository();
-        $openingBalances = $fundsAccountRepository->getBalanceUntil($tenantId, $lastMonthEnd, null);
-        $closingBalances = $fundsAccountRepository->getBalanceUntil($tenantId, $monthEnd, null);
+        $openingBalances = $fundsAccountRepository->getBalanceUntil($tenantId, $lastMonthEnd, null, true);
+        $closingBalances = $fundsAccountRepository->getBalanceUntil($tenantId, $monthEnd, null, true);
+
+        $kasbon = $this->kasbonForPeriod($tenantId, $monthStart, $monthEnd);
 
         $expenseRepository = new ExpenseRepository();
         $monthExpenses = $expenseRepository->getExpensesTypeOnMonth($tenantId, $year, $month);
-        $totalExpense = round($monthExpenses->sum('amount'), 2);
+        $expenseRows = collect($monthExpenses)->all();
+        if ($kasbon['visible']) {
+            $expenseRows[] = ['type' => 'Kasbon Anggota/Rekanan', 'amount' => $kasbon['disbursed']];
+        }
+        $totalExpense = round(collect($expenseRows)->sum('amount'), 2);
 
         $paymentRepository = new PaymentRepository();
         $monthlyIncomePerGroup = $paymentRepository->getMonthlyIncomePerGroup($tenantId, $year, $month);
         $totalDeposit = $monthlyIncomePerGroup->map(fn ($income) => ($income['details']['deposit'] ?? 0))->sum();
-        $totalIncome = round(collect($monthlyIncomePerGroup)->sum('amount'), 2) - $totalDeposit;
+        $kasbonRepaid = $kasbon['visible'] ? $kasbon['repaid'] : 0;
+        $totalIncome = round(collect($monthlyIncomePerGroup)->sum('amount') - $totalDeposit + $kasbonRepaid, 2);
+        if ($kasbonRepaid > 0) {
+            $monthlyIncomePerGroup = $monthlyIncomePerGroup->push([
+                'groupId' => null,
+                'groupName' => 'Pembayaran Kasbon',
+                'amount' => $kasbonRepaid,
+                'details' => [],
+            ]);
+        }
 
         return [
             'period' => [
@@ -195,12 +211,13 @@ class PublicReportController extends Controller
                 'totalDepositExpensed' => round(collect($monthlyIncomePerGroup)->filter(fn($expense) => $expense['groupId'] == '000')->sum('amount'), 2),
                 'monthlyDifference' => round($totalIncome - $totalExpense, 2),
                 'openingBalance' => round(collect($openingBalances)->filter(fn ($account) => !$account['isDeposit'])->sum('balance'), 2),
+                'kasbon' => $kasbon['visible'] ? -$kasbon['outstanding'] : null,
                 'depositBalanceOpening' => round(collect($openingBalances)->filter(fn ($account) => $account['isDeposit'])->sum('balance'), 2),
                 'depositBalance' => round(collect($closingBalances)->filter(fn ($account) => $account['isDeposit'])->sum('balance'), 2),
                 'closingBalance' => round(collect($closingBalances)->filter(fn ($account) => !$account['isDeposit'])->sum('balance'), 2),
             ],
             'incomeByGroup' => $monthlyIncomePerGroup->all(),
-            'expensesByType' => $monthExpenses
+            'expensesByType' => collect($expenseRows)
                 ->sortBy('type')
                 ->values()
                 ->all(),
@@ -227,15 +244,70 @@ class PublicReportController extends Controller
         $depositRows = $payments->filter(fn($payment) => $payment['fundsAccountName'] == 'Deposit');
         $incomeRows = $payments->filter(fn($payment) => $payment['fundsAccountName'] != 'Deposit');
 
+        $kasbon = $this->kasbonForPeriod($tenantId, $monthStart, $monthEnd);
+        $kasbonIncomeRows = $kasbon['visible']
+            ? $kasbon['repayments']->map(fn ($payment) => [
+                'id' => 'kasbon-repayment-' . $payment->id,
+                'date' => Carbon::parse($payment->date)->toDateString(),
+                'memberName' => $payment->loan?->debtor?->name,
+                'houseNumber' => $payment->loan?->debtor?->houseNumber,
+                'groupId' => null,
+                'code' => PaymentCode::DEBT_REPAYMENT,
+                'amount' => (float) $payment->amount,
+                'fundsAccountName' => 'Pembayaran Kasbon',
+                'notes' => $payment->notes,
+            ])->all()
+            : [];
+        $kasbonExpenseRows = $kasbon['visible']
+            ? $kasbon['disbursements']->map(fn ($loan) => [
+                'id' => 'kasbon-' . $loan->id,
+                'date' => Carbon::parse($loan->loanDate)->toDateString(),
+                'memberName' => $loan->debtor?->name,
+                'houseNumber' => $loan->debtor?->houseNumber,
+                'amount' => (float) $loan->amount,
+                'fundsAccountName' => 'Kasbon Anggota/Rekanan',
+                'notes' => $loan->notes,
+            ])->all()
+            : [];
+
         return [
             'period' => [
                 'month' => $month,
                 'year' => $year,
                 'label' => $monthStart->locale('id')->translatedFormat('F Y'),
             ],
-            'incomeTransactions' => collect($incomeRows)->sortBy('date')->values()->all(),
-            'expenseTransactions' => collect($expenses)->map(fn($expense) => [...$expense, 'fundsAccountName' => $expense['sourceOfFundsCompacted']]),
+            'incomeTransactions' => collect($incomeRows)->concat($kasbonIncomeRows)->sortBy('date')->values()->all(),
+            'expenseTransactions' => collect($expenses)
+                ->map(fn($expense) => [...$expense, 'fundsAccountName' => $expense['sourceOfFundsCompacted']])
+                ->concat($kasbonExpenseRows)
+                ->sortBy('date')
+                ->values()
+                ->all(),
             'depositTransactions' => collect($depositRows)->sortBy('date')->values()->all(),
+        ];
+    }
+
+    /**
+     * Public Kasbon figures for the period. Visible when a public loan is outstanding
+     * at the start of the period or was disbursed within it.
+     */
+    private function kasbonForPeriod(string $tenantId, Carbon $monthStart, Carbon $monthEnd): array
+    {
+        $loanRepository = new MemberLoanRepository();
+        $lastMonthEnd = $monthStart->copy()->subDay()->endOfDay();
+
+        $openingOutstanding = $loanRepository->outstandingPrincipalUntil($tenantId, $lastMonthEnd, true);
+        $outstanding = $loanRepository->outstandingPrincipalUntil($tenantId, $monthEnd, true);
+        $disbursements = $loanRepository->publicDisbursementsBetween($tenantId, $monthStart, $monthEnd);
+        $repayments = $loanRepository->publicRepaymentsBetween($tenantId, $monthStart, $monthEnd);
+
+        return [
+            'visible' => $openingOutstanding > 0 || $disbursements->isNotEmpty(),
+            'outstanding' => $outstanding,
+            'disbursed' => round((float) $disbursements->sum('amount'), 2),
+            'repaid' => round((float) $repayments->sum('amount'), 2),
+            'disbursements' => $disbursements,
+            'repayments' => $repayments,
         ];
     }
 

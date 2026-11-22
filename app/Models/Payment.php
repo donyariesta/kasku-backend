@@ -26,6 +26,7 @@ class Payment extends Model
         'code',
         'notes',
         'payorAlias',
+        'loanId',
     ];
 
     protected $casts = [
@@ -52,5 +53,10 @@ class Payment extends Model
     public function breakdowns(): HasMany
     {
         return $this->hasMany(PaymentBreakdown::class, 'paymentId');
+    }
+
+    public function loan(): BelongsTo
+    {
+        return $this->belongsTo(MemberLoan::class, 'loanId');
     }
 }

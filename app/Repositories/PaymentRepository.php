@@ -322,6 +322,8 @@ FROM RawSummary as rs
             ->when($filter['betweenDate'], function ($query) use ($filter) {
                 $query->whereBetween('p.date', $filter['betweenDate']);
             })
+            // Loan repayments are listed from the loan records, not as ordinary income.
+            ->where('p.code', '!=', PaymentCode::DEBT_REPAYMENT)
             ->select('p.date', 'm.name as memberName', 'm.houseNumber', 'pa.groupId', 'pb.fundsAccountId', 'pa.year', 'pa.month', 'pb.amount', 'p.code', 'p.id', 'p.notes', 'pa.totalMember', 'p.payorAlias')
             ->get()->map(function($payment) use ($fundAccounts, $depositFundsAccountId) {
                 $fundsAccountId = $payment->fundsAccountId;
@@ -402,6 +404,7 @@ FROM RawSummary as rs
             ->leftJoin('PaymentAux as pa', 'p.id', '=', 'pa.paymentId')
             ->leftJoin('Group as g', 'pa.groupId', '=', 'g.id')
             ->where('p.tenantId', $tenantId)
+            ->where('p.code', '!=', PaymentCode::DEBT_REPAYMENT)
             ->when(!empty($monthStart) && !empty($monthEnd), function ($query) use ($monthStart, $monthEnd, $depositFundsAccountId) {
                 $query->where(function ($q) use ($monthStart, $monthEnd, $depositFundsAccountId) {
                     $q->whereBetween('p.date', [$monthStart, $monthEnd])
@@ -580,7 +583,12 @@ SQL;
 
             $payment = $query->first();
             if (!$payment) {
-                return response()->json(['error' => 'Payment not found.'], 404);
+                throw new \Illuminate\Database\Eloquent\ModelNotFoundException('Payment not found.');
+            }
+
+            if ($payment->loanId) {
+                app(\App\Services\MemberLoanService::class)->deleteRepayment($payment->tenantId, $payment->id);
+                return;
             }
 
             PaymentAux::query()->where('paymentId', $paymentId)->delete();

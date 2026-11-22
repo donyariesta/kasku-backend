@@ -6,6 +6,7 @@ use App\Models\Expense;
 use App\Models\ExpenseSourceOfFunds;
 use App\Models\FundsAccount;
 use App\Models\FundsTransfer;
+use App\Models\MemberLoan;
 use App\Models\PaymentBreakdown;
 
 class FundsAccountBalanceService
@@ -29,6 +30,11 @@ class FundsAccountBalanceService
             ->where('fromFundsAccountId', $account->id)
             ->sum('amount');
 
-        return (float) $income + (float) $transferIn - (float) $spent - (float) $transferOut;
+        $disbursed = MemberLoan::query()
+            ->where('fundsAccountId', $account->id)
+            ->where('isPublic', true)
+            ->sum('amount');
+
+        return (float) $income + (float) $transferIn - (float) $spent - (float) $transferOut - (float) $disbursed;
     }
 }

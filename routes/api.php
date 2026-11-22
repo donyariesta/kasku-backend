@@ -2,13 +2,13 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ExpenseController;
-use App\Http\Controllers\Api\FinancialSummaryController;
 use App\Http\Controllers\Api\FundsAccountController;
 use App\Http\Controllers\Api\FundsTransferController;
 use App\Http\Controllers\Api\GroupController;
 use App\Http\Controllers\Api\IuranController;
 use App\Http\Controllers\Api\JobMonitorController;
 use App\Http\Controllers\Api\MemberController;
+use App\Http\Controllers\Api\MemberLoanController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PublicReportController;
 use App\Http\Controllers\Api\ReportController;
@@ -55,9 +55,14 @@ Route::middleware('api.auth')->group(function (): void {
     Route::get('whitelisted-member', [WhitelistedController::class, 'index']);
     Route::post('whitelisted-member', [WhitelistedController::class, 'store']);
 
-    Route::get('iuran', [IuranController::class, 'index']);
+    Route::get('member-loans', [MemberLoanController::class, 'index']);
+    Route::post('member-loans', [MemberLoanController::class, 'store']);
+    Route::get('member-loans/outstanding/{memberId}', [MemberLoanController::class, 'outstanding']);
+    Route::post('member-loans/{loanId}/update', [MemberLoanController::class, 'update']);
+    Route::post('member-loans/{loanId}/repayments', [MemberLoanController::class, 'repay']);
+    Route::post('member-loans/{loanId}/delete', [MemberLoanController::class, 'destroy']);
 
-    Route::get('reports/financial-summary', [FinancialSummaryController::class, 'index']);
+    Route::get('iuran', [IuranController::class, 'index']);
 
     Route::get('payments', [PaymentController::class, 'index']);
     Route::get('single-payments/form-data', [PaymentController::class, 'getFormData']);
