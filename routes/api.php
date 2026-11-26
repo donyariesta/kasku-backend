@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\ExpenseDebtController;
 use App\Http\Controllers\Api\FundsAccountController;
@@ -115,6 +116,12 @@ Route::middleware('api.auth')->group(function (): void {
 
     Route::get('balances', [ReportController::class, 'getBalances']);
     Route::get('report/kpi', [ReportController::class, 'getKPI']);
+    Route::prefix('dashboard')->group(function (): void {
+        Route::get('financial-overview', [DashboardController::class, 'financialOverview']);
+        Route::get('current-period-overview', [DashboardController::class, 'currentPeriodOverview']);
+        Route::get('historical-performance', [DashboardController::class, 'historicalPerformance']);
+        Route::get('fund-account-details', [DashboardController::class, 'fundAccountDetails']);
+    });
     Route::get('report/overdue', [ReportController::class, 'getOverdue']);
     Route::get('report/payment-settled', [ReportController::class, 'getPaymentSettled']);
 

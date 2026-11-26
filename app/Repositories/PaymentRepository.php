@@ -547,6 +547,7 @@ SELECT p.id
     , pa.totalMember
     , pa.amountPerMember
     , pa.incentiveAmount
+    , (SELECT COUNT(*) FROM PaymentMember pmc WHERE pmc.paymentId = p.id) linkedMemberCount
 FROM Payment p
     JOIN Member m ON m.id = p.memberId
     LEFT JOIN PaymentAux pa ON pa.paymentId = p.id

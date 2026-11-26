@@ -101,6 +101,10 @@ class PaymentController extends BaseApiController
             ->where('paymentId', $paymentId)
             ->first();
 
+        if (empty($paymentAux)) {
+            return response()->json(['error' => 'Bukan transaksi pembayaran wajib'], 400);
+        }
+
         $groupRepository = new \App\Repositories\GroupRepository();
         $monthlyPayments = $groupRepository->getMonthlyPayments([
             'tenantId' => $paymentAux->tenantId,
