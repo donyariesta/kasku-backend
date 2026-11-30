@@ -58,25 +58,25 @@ class DepositDistributionService
 
         $eligibleBreakdowns = PaymentBreakdown::query()
             ->where('fundsAccountId', $depositAccount->id)
-            ->where(function ($q) use ($currentYear, $currentMonth): void {
-                $q->where('year', '<', $currentYear)
-                    ->orWhere(function ($q2) use ($currentYear, $currentMonth): void {
-                        $q2->where('year', $currentYear)->where('month', '<=', $currentMonth);
-                    });
-            })
             ->whereHas('payment', fn ($q) => $q
                 ->where('tenantId', $depositAccount->tenantId)
                 ->where('status', 'paid')
-                ->whereIn('code', [PaymentCode::MONTHLY_PAYMENT, PaymentCode::COLLECTIVE_PAYMENT]))
-            ->with(['payment', 'member'])
+                ->whereIn('code', [PaymentCode::MONTHLY_PAYMENT, PaymentCode::COLLECTIVE_PAYMENT])
+                ->whereHas('aux', fn ($a) => $a
+                    ->where(function ($p) use ($currentYear, $currentMonth): void {
+                        $p->where('year', '<', $currentYear)
+                            ->orWhere(fn ($c) => $c->where('year', $currentYear)->where('month', '<=', $currentMonth));
+                    })))
+            ->with(['payment.aux'])
             ->get();
 
         $distributed = [];
 
         foreach ($eligibleBreakdowns as $breakdown) {
-            $month = (int) $breakdown->month;
-            $year = (int) $breakdown->year;
-            $memberGroupId = $breakdown->member?->groupId;
+            $aux = $breakdown->payment->aux;
+            $month = (int) $aux->month;
+            $year = (int) $aux->year;
+            $memberGroupId = $aux->groupId;
 
             $applicableAccounts = $targetAccounts->filter(
                 fn (FundsAccount $account) => $account->appliesToGroup($memberGroupId)
@@ -119,11 +119,8 @@ class DepositDistributionService
 
                     PaymentBreakdown::create([
                         'paymentId' => $breakdown->paymentId,
-                        'memberId' => $breakdown->memberId ?? $breakdown->payment?->memberId,
                         'amount' => $share,
                         'fundsAccountId' => $account->id,
-                        'month' => $breakdown->month,
-                        'year' => $breakdown->year,
                         'notes' => 'Distributed from deposit',
                     ]);
 

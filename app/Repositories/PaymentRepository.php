@@ -15,6 +15,7 @@ use App\Models\Group;
 use Carbon\Carbon;
 use App\Repositories\FundsAccountRepository;
 use App\Repositories\SettingRepository;
+use App\Services\CollectionTargetService;
 use App\Support\PaymentCode;
 use App\Support\Constants;
 use App\Support\TypeCode;
@@ -150,7 +151,7 @@ FROM Members m
             $month = 0;
         }
 
-        return DB::select("
+        $rows = DB::select("
 WITH RECURSIVE months AS (
     SELECT 1 AS month
     UNION ALL
@@ -268,7 +269,6 @@ WITH RECURSIVE months AS (
         , g.numberOfMember - COALESCE(vs.numberOfVacant, 0) numberOfMember
         , COALESCE(ws.numberOfWaitlisted, 0) numberOfWaitlisted
         , g.numberOfMember - COALESCE(vs.numberOfVacant, 0) - COALESCE(ws.numberOfWaitlisted, 0) effectiveNumberOfMember
-        , FLOOR((g.numberOfMember - COALESCE(vs.numberOfVacant, 0) - COALESCE(ws.numberOfWaitlisted, 0)) * 0.8) target
         , COALESCE(ps.numberOfPayor, 0) numberOfPayor
         , COALESCE(ps.amount, 0) amount
     FROM GroupDetails as g
@@ -292,7 +292,6 @@ WITH RECURSIVE months AS (
 )
 SELECT rs.*
     , ROUND((numberOfPayor / effectiveNumberOfMember) * 100, 2) Overall
-    , ROUND((LEAST(numberOfPayor, target) / target) * 100, 2) TargetAchievement
 FROM RawSummary as rs
 ", [
     $tenantId,
@@ -302,6 +301,24 @@ FROM RawSummary as rs
     TypeCode::MEMBER_VACANT,
     TypeCode::MEMBER_VACANT,
 ]);
+
+        return $this->applyCollectionTargets($tenantId, $rows);
+    }
+
+    private function applyCollectionTargets(string $tenantId, array $rows): array
+    {
+        $service = app(CollectionTargetService::class);
+        $configs = [];
+
+        foreach ($rows as $row) {
+            $config = $configs[$row->year][$row->month] ??= $service->resolveForPeriod($tenantId, (int) $row->year, (int) $row->month);
+            $row->target = $service->targetMembers((int) $row->effectiveNumberOfMember, $config);
+            $row->TargetAchievement = $row->target > 0
+                ? round(min((float) $row->numberOfPayor, $row->target) / $row->target * 100, 2)
+                : 100.0;
+        }
+
+        return $rows;
     }
 
     public function getPayments($filter)

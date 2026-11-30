@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Payment extends Model
 {
@@ -53,6 +54,11 @@ class Payment extends Model
     public function breakdowns(): HasMany
     {
         return $this->hasMany(PaymentBreakdown::class, 'paymentId');
+    }
+
+    public function aux(): HasOne
+    {
+        return $this->hasOne(PaymentAux::class, 'paymentId');
     }
 
     public function loan(): BelongsTo

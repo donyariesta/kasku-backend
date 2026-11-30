@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CollectionTarget;
 use App\Models\Expense;
 use App\Models\ExpenseDebt;
 use App\Models\ExpenseSourceOfFunds;
@@ -57,6 +58,11 @@ class DashboardServiceTest extends TestCase
         $this->privateKas = FundsAccount::create(['name' => 'Kas RT1', 'tenantId' => $this->tenant->id, 'active' => true, 'groupId' => $this->group->id]);
         $this->deposit = FundsAccount::create(['name' => FundsAccount::DEPOSIT_NAME, 'tenantId' => $this->tenant->id, 'active' => true, 'isSystem' => true]);
         $this->setStart('2026-01-01');
+        CollectionTarget::create([
+            'tenantId' => $this->tenant->id,
+            'effectiveDate' => CollectionTarget::BASELINE_DATE,
+            'target' => 80,
+        ]);
         $this->service = app(DashboardService::class);
     }
 
@@ -330,7 +336,7 @@ class DashboardServiceTest extends TestCase
         $this->setStart('2026-01-01');
         $this->member('M1');
         $result = $this->service->historicalPerformance($this->tenant->id);
-        $this->assertEquals(0.0, $result['collectionPercentage']);
+        $this->assertEquals(100.0, $result['collectionPercentage']);
         $this->assertSame(0, $result['failedPayments']);
     }
 

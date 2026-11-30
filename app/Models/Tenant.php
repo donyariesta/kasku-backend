@@ -26,4 +26,9 @@ class Tenant extends Model
     {
         return $this->hasMany(Member::class, 'tenantId');
     }
+
+    public function collectionTargets(): HasMany
+    {
+        return $this->hasMany(CollectionTarget::class, 'tenantId');
+    }
 }

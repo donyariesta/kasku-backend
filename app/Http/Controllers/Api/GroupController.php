@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\Group;
+use App\Services\CollectionTargetService;
 use App\Support\Roles;
 use App\Support\Constants;
 use Illuminate\Database\QueryException;
@@ -52,10 +53,10 @@ class GroupController extends BaseApiController
             return !!$v->amountPaid;
         })->count();
 
-        // $settingRepository = new SettingRepository();
-        // $targetCollectionRate = $settingRepository->getSetting($tenantId, Constants::SETTING_TARGET_COLLECTION_RATE);
-        $targetCollectionRate = 80;
-        $totalTarget = (int) floor($totalMember * ($targetCollectionRate / 100));
+        $config = app(CollectionTargetService::class)
+            ->resolveForPeriod($payload['tenantId'], (int) $payload['year'], (int) $payload['month']);
+        $targetCollectionRate = $config->target;
+        $totalTarget = app(CollectionTargetService::class)->targetMembers($totalMember, $config);
 
         return response()->json([
             'groupId' => $payload['groupId'],
@@ -65,6 +66,7 @@ class GroupController extends BaseApiController
             'totalTarget' => $totalTarget,
             'totalPaid' => $totalPaid,
             'targetCollectionRate' => $targetCollectionRate,
+            'roundingPreference' => $config->roundingPreference,
             'totalPayable' => $totalTarget - $totalPaid,
             'bill' => $monthlyPayments,
         ]);

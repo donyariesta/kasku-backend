@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\ExpenseDebtController;
+use App\Http\Controllers\Api\CollectionTargetController;
 use App\Http\Controllers\Api\FundsAccountController;
 use App\Http\Controllers\Api\FundsTransferController;
 use App\Http\Controllers\Api\GroupController;
@@ -100,6 +101,12 @@ Route::middleware('api.auth')->group(function (): void {
     Route::post('funds-accounts', [FundsAccountController::class, 'store']);
     Route::put('funds-accounts/{fundsAccount}', [FundsAccountController::class, 'update']);
     Route::delete('funds-accounts/{fundsAccount}', [FundsAccountController::class, 'destroy']);
+
+    Route::get('collection-targets', [CollectionTargetController::class, 'index']);
+    Route::post('collection-targets', [CollectionTargetController::class, 'store']);
+    Route::put('collection-targets/financial-period', [CollectionTargetController::class, 'updateFinancialPeriod']);
+    Route::put('collection-targets/{collectionTarget}', [CollectionTargetController::class, 'update']);
+    Route::delete('collection-targets/{collectionTarget}', [CollectionTargetController::class, 'destroy']);
 
     Route::get('funds-transfers', [FundsTransferController::class, 'index']);
     Route::post('funds-transfers', [FundsTransferController::class, 'store']);

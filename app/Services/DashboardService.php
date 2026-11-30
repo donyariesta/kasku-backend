@@ -18,12 +18,11 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardService
 {
-    public const TARGET_RATIO = 0.8;
-
     public function __construct(
         private readonly FundsAccountBalanceCalculator $calculator,
         private readonly PaymentRepository $paymentRepository,
         private readonly SettingRepository $settingRepository,
+        private readonly CollectionTargetService $collectionTargets,
     ) {
     }
 
@@ -97,7 +96,7 @@ class DashboardService
             'income' => round($income, 2),
             'expense' => round($expense, 2),
             'remainingTarget' => round($targetIncome - $income, 2),
-            'achievementPercentage' => $this->percentage($income, $targetIncome),
+            'achievementPercentage' => $targetIncome > 0 ? $this->percentage($income, $targetIncome) : 100.0,
         ];
     }
 
@@ -173,16 +172,17 @@ class DashboardService
                 }
             }
 
+            $config = $this->collectionTargets->resolveForPeriod($tenantId, $this->periodYear($period), $this->periodMonth($period));
             $targetMembers = 0;
             foreach ($perGroup as $groupId => $n) {
-                $groupTarget = (int) floor($n * self::TARGET_RATIO);
+                $groupTarget = $this->collectionTargets->targetMembers($n, $config);
                 $targetMembers += $groupTarget;
                 if ($obligation > 0) {
                     $failed += max(0, $groupTarget - ($paidPerGroup[$groupId] ?? 0));
                 }
             }
             $periodTarget = $obligation * $targetMembers;
-            $periodCollected = $collected[$period] ?? 0.0;
+            $periodCollected = ($targetMembers > 0) ? ($collected[$period] ?? 0.0) :  0.0;
 
             $targetTotal += $periodTarget;
             $collectedTotal += $periodCollected;
@@ -193,7 +193,9 @@ class DashboardService
             'periodCount' => count($periods),
             'uncollectedIncome' => round($uncollected, 2),
             'failedPayments' => $failed,
-            'collectionPercentage' => $this->percentage($collectedTotal, $targetTotal),
+            'collectionPercentage' => $targetTotal > 0 || $periods === []
+                ? $this->percentage($collectedTotal, $targetTotal)
+                : 100.0,
             'targetIncome' => round($targetTotal, 2),
             'collectedIncome' => round($collectedTotal, 2),
         ];

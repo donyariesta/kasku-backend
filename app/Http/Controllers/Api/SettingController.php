@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\Setting;
+use App\Support\Constants;
+use App\Support\Roles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class SettingController extends BaseApiController
 {
@@ -32,9 +35,13 @@ class SettingController extends BaseApiController
 
     public function upsert(Request $request): JsonResponse
     {
+        if ($forbidden = $this->ensureRole($request, [Roles::SUPER_ADMIN, Roles::TENANT_ADMIN])) {
+            return $forbidden;
+        }
+
         $payload = $request->validate([
             'tenantId' => 'required|uuid',
-            'fieldId' => 'required|integer',
+            'fieldId' => ['required', 'integer', Rule::notIn([Constants::SETTING_FINANCIAL_PERIOD])],
             'datetimeValue' => 'nullable|date',
             'dateValue' => 'nullable|date',
             'stringValue' => 'nullable|string',
@@ -43,6 +50,10 @@ class SettingController extends BaseApiController
             'jsonValue' => 'nullable',
             'blobValue' => 'nullable|string',
         ]);
+
+        if ($this->resolveTenantId($request) !== $payload['tenantId'] && $request->user()?->role !== Roles::SUPER_ADMIN) {
+            return response()->json(['error' => 'Forbidden: Insufficient Permissions'], 403);
+        }
 
         $setting = Setting::updateOrCreate(
             ['tenantId' => $payload['tenantId'], 'fieldId' => $payload['fieldId']],
