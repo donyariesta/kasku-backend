@@ -16,6 +16,8 @@ use App\Models\PaymentMember;
 use App\Services\ExpenseDebtReportService;
 use App\Support\PaymentCode;
 use App\Support\Constants;
+use App\Support\GoogleTagId;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,20 +36,14 @@ class PublicReportController extends Controller
             'year' => 'required|integer|min:2000|max:2100',
         ]);
 
-        $month = (int) $payload['month'];
-        $year = (int) $payload['year'];
-
         $tenant = $this->findTenant($tenantSlug);
         if (!$tenant) {
             return response()->json(['error' => 'Report not found'], 404);
         }
 
         $settingRepository = new SettingRepository();
-        $tenantType = $settingRepository->getSetting($tenant->id, Constants::SETTING_TENANT_TYPE) ?? Constants::TENANT_TYPE_NEIGHBORHOOD;
-
-        if ($tenantType === Constants::TENANT_TYPE_EVENT) {
-           $month = $year = null;
-        }
+        $tenantType = $this->tenantType($tenant, $settingRepository);
+        [$month, $year] = $this->reportPeriod($payload, $tenantType);
 
         return response()->json([
             'tenant' => [
@@ -57,10 +53,60 @@ class PublicReportController extends Controller
             ],
             'settings' => [
                 'tenantType' => $tenantType,
+                'googleTagId' => GoogleTagId::sanitize(
+                    $settingRepository->getSetting($tenant->id, Constants::SETTING_GOOGLE_TAG_ID)
+                ),
             ],
             'financialSummary' => $this->financialSummary($tenant->id, $month, $year),
             'transactions' => $this->monthlyTransactions($tenant->id, $month, $year),
         ]);
+    }
+
+    public function summaryPdf(Request $request, string $tenantSlug)
+    {
+        $payload = $request->validate([
+            'month' => 'required|integer|min:1|max:12',
+            'year' => 'required|integer|min:2000|max:2100',
+        ]);
+
+        $tenant = $this->findTenant($tenantSlug);
+        if (!$tenant) {
+            return response()->json(['error' => 'Report not found'], 404);
+        }
+
+        $tenantType = $this->tenantType($tenant, new SettingRepository());
+        [$month, $year] = $this->reportPeriod($payload, $tenantType);
+        $summary = $this->financialSummary($tenant->id, $month, $year);
+
+        $fileName = $month && $year
+            ? sprintf('ringkasan-keuangan-%04d-%02d.pdf', $year, $month)
+            : 'ringkasan-keuangan.pdf';
+
+        return Pdf::loadView('reports.financial-summary', [
+            'tenant' => $tenant,
+            'tenantType' => $tenantType,
+            'isEvent' => $tenantType === Constants::TENANT_TYPE_EVENT,
+            'summary' => $summary,
+            'periodLabel' => $month ? mb_strtoupper(Carbon::create($year, $month, 1)->locale('id')->translatedFormat('F Y')) : null,
+            'periodStart' => Carbon::parse($summary['period']['startDate'])->locale('id')->translatedFormat('j F Y'),
+            'periodEnd' => Carbon::parse($summary['period']['endDate'])->locale('id')->translatedFormat('j F Y'),
+            'printDate' => Carbon::now('Asia/Jakarta')->locale('id')->translatedFormat('j F Y'),
+        ])->setPaper('a4')->download($fileName);
+    }
+
+    private function tenantType(Tenant $tenant, SettingRepository $settings): string
+    {
+        return $settings->getSetting($tenant->id, Constants::SETTING_TENANT_TYPE) ?? Constants::TENANT_TYPE_NEIGHBORHOOD;
+    }
+
+    /** @return array{0: int|null, 1: int|null} */
+    private function reportPeriod(array $payload, string $tenantType): array
+    {
+        if ($tenantType === Constants::TENANT_TYPE_EVENT) {
+            return [null, null];
+        }
+
+        return [(int) $payload['month'], (int) $payload['year']];
     }
 
     public function kpi(Request $request, string $tenantSlug): JsonResponse

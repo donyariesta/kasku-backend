@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Repositories\ExpenseRepository;
 use App\Repositories\FundsAccountRepository;
 use App\Repositories\PaymentRepository;
+use App\Services\OverdueReportService;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Tenant;
@@ -40,26 +41,15 @@ class ReportController extends BaseApiController
         return response()->json($kpi);
     }
 
-    public function getOverdue(Request $request): JsonResponse
+    public function getOverdue(Request $request, OverdueReportService $service): JsonResponse
     {
         $payload = $request->validate([
             'groupId' => 'nullable|uuid',
         ]);
 
         $tenantId = $this->resolveTenantId($request);
-        $paymentRepository = new PaymentRepository();
-        $overdue = $paymentRepository->getOverdue($tenantId, $payload['groupId'] ?? null);
-        $overdue = Collect($overdue)->groupBy('id')->map(function ($item) {
-            $first = $item->first();
-            return array_merge(
-                Collect($first)->toArray()
-                , [
-                    'overduePeriods' => $item->map(fn($i) => Carbon::parse($i->overduePeriods)->format('M Y'))->toArray()
-                ]
-            );
-        })->values();
 
-        return response()->json($overdue);
+        return response()->json($service->build($tenantId, $payload['groupId'] ?? null));
     }
 
     public function getPaymentSettled(Request $request): JsonResponse

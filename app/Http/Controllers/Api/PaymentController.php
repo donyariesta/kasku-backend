@@ -17,6 +17,8 @@ use App\Repositories\PaymentRepository;
 use App\Repositories\SettingRepository;
 use App\Support\PaymentCode;
 use App\Services\MemberLoanService;
+use App\Services\PaymentSettlementService;
+use DomainException;
 use App\Support\Roles;
 use App\Support\TypeCode;
 use App\Support\Constants;
@@ -189,6 +191,8 @@ class PaymentController extends BaseApiController
             'notes' => 'nullable|string',
             'selectedMembers' => 'nullable|array',
             'selectedOweMembers' => 'nullable|array',
+            'selectedOweMembers.*.memberId' => 'required|uuid',
+            'selectedOweMembers.*.amountOwed' => 'required|numeric|gt:0',
             'memberPaymentBreakdown' => 'nullable|array',
             'memberPaymentBreakdown.*.amount' => 'required|numeric|min:0',
             'memberPaymentBreakdown.*.fundsAccountId' => 'required|uuid',
@@ -209,7 +213,8 @@ class PaymentController extends BaseApiController
         $paymentDate = $payload['paymentDate'] ?? now();
         $code = (int) ($payload['code'] ?? PaymentCode::MONTHLY_PAYMENT);
 
-        $payment = DB::transaction(function () use ($payload, $tenantId, $request, $code, $paymentDate) {
+        try {
+            $payment = DB::transaction(function () use ($payload, $tenantId, $request, $code, $paymentDate) {
             $payment = Payment::create([
                 'memberId' => $payload['payerMemberId'],
                 'amount' => $payload['amount'],
@@ -253,27 +258,20 @@ class PaymentController extends BaseApiController
                 ]);
             }
 
-            $fundsAccountRepository = new FundsAccountRepository();
-            $defaultFundAccount = $fundsAccountRepository->getDefaultFundsAccount($tenantId);
-            $defaultFundAccountId = $defaultFundAccount->id;
-
-            $paymentRepository = new PaymentRepository();
-
-            foreach ($payload['selectedOweMembers'] as $oweMember) {
-                $paymentRecord = $paymentRepository->getPaymentMemberRecord($tenantId, $oweMember['memberId'], $payload['year'], $payload['month']);
-                PaymentBreakdown::create([
-                    'paymentId' => $payment->id,
-                    'amount' => $oweMember['amountOwed'],
-                    'fundsAccountId' => $defaultFundAccountId,
-                    'notes' => 'Pelunasan',
-                ]);
-
-                $paymentRecord->amount += $oweMember['amountOwed'];
-                $paymentRecord->save();
-            }
+            app(PaymentSettlementService::class)->settle(
+                $payment,
+                $tenantId,
+                (int) $payload['year'],
+                (int) $payload['month'],
+                $payload['groupId'],
+                $payload['selectedOweMembers'] ?? []
+            );
 
             return $payment;
         });
+        } catch (DomainException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
 
         return response()->json($payment->load(['member', 'breakdowns.fundsAccount']));
     }

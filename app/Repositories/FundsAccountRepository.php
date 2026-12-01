@@ -166,4 +166,20 @@ class FundsAccountRepository
             ->where('isDefault', true)
             ->first();
     }
+
+    public function getSettlementAccounts($tenantId, ?string $groupId)
+    {
+        return FundsAccount::query()
+            ->where('tenantId', $tenantId)
+            ->where('active', true)
+            ->where('isSystem', false)
+            ->where(function ($query) use ($groupId) {
+                $query->whereNull('groupId');
+                if ($groupId) {
+                    $query->orWhere('groupId', $groupId);
+                }
+            })
+            ->orderBy('name')
+            ->get();
+    }
 }

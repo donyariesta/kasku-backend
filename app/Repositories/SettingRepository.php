@@ -27,6 +27,7 @@ class SettingRepository
     {
         $mapping = [
             Constants::SETTING_TENANT_TYPE => 'stringValue',
+            Constants::SETTING_GOOGLE_TAG_ID => 'stringValue',
             Constants::SETTING_PAYMENT_COLLECTION_STARTDATE => 'dateValue',
             Constants::SETTING_FINANCIAL_PERIOD => 'stringValue',
         ];

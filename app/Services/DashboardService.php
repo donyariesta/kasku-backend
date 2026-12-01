@@ -213,22 +213,22 @@ class DashboardService
         return $denominator > 0 ? round(($numerator / $denominator) * 100, 2) : 0.0;
     }
 
-    private function periodKey(int $year, int $month): int
+    public function periodKey(int $year, int $month): int
     {
         return $year * 12 + $month;
     }
 
-    private function periodYear(int $period): int
+    public function periodYear(int $period): int
     {
         return intdiv($period - 1, 12);
     }
 
-    private function periodMonth(int $period): int
+    public function periodMonth(int $period): int
     {
         return $period - $this->periodYear($period) * 12;
     }
 
-    private function periodEnd(int $period): string
+    public function periodEnd(int $period): string
     {
         return Carbon::create($this->periodYear($period), $this->periodMonth($period), 1)->endOfMonth()->toDateString();
     }
@@ -354,7 +354,7 @@ class DashboardService
     /**
      * @return array<string, array<int, array{from: string, to: ?string}>>
      */
-    private function whitelistRanges(string $tenantId, bool $vacant): array
+    public function whitelistRanges(string $tenantId, bool $vacant): array
     {
         $rows = Whitelisted::query()
             ->from('Whitelisted as w')
@@ -378,7 +378,7 @@ class DashboardService
     }
 
     /** Same overlap rule as getKPI: dateFrom <= lastDate AND (dateTo IS NULL OR dateTo >= lastDate). */
-    private function covers(array $ranges, string $lastDate): bool
+    public function covers(array $ranges, string $lastDate): bool
     {
         foreach ($ranges as $range) {
             if ($range['from'] <= $lastDate && ($range['to'] === null || $range['to'] >= $lastDate)) {

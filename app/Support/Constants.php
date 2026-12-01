@@ -6,6 +6,7 @@ final class Constants
 {
     public const SETTING_PAYMENT_COLLECTION_STARTDATE = 3;
     public const SETTING_TENANT_TYPE = 1;
+    public const SETTING_GOOGLE_TAG_ID = 6;
     public const SETTING_FINANCIAL_PERIOD = 7;
 
     public const FINANCIAL_PERIOD_NONE = 'none';
