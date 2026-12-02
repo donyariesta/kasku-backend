@@ -26,17 +26,17 @@ class FundsAccountBalanceCalculator
     /**
      * @return Collection<string, array<string, mixed>> keyed by funds account id
      */
-    public function balances(string $tenantId, ?Carbon $startDate = null, ?Carbon $asOf = null): Collection
+    public function balances(string $tenantId, ?Carbon $asOf = null): Collection
     {
         $asOf = ($asOf ?? Carbon::now())->copy()->endOfDay();
         $accounts = FundsAccount::query()->where('tenantId', $tenantId)->orderBy('name')->get();
         $depositId = $accounts->first(fn (FundsAccount $a) => $a->isDeposit())?->id;
 
-        $payments = $this->paymentTotals($tenantId, $startDate, $asOf, $depositId);
-        $expenses = $this->expenseTotals($tenantId, $startDate, $asOf);
-        $transfersOut = $this->transferTotals($tenantId, 'fromFundsAccountId', $startDate, $asOf);
-        $transfersIn = $this->transferTotals($tenantId, 'toFundsAccountId', $startDate, $asOf);
-        $loans = $this->outstandingLoanTotals($tenantId, $startDate, $asOf);
+        $payments = $this->paymentTotals($tenantId, $asOf, $depositId);
+        $expenses = $this->expenseTotals($tenantId, $asOf);
+        $transfersOut = $this->transferTotals($tenantId, 'fromFundsAccountId', $asOf);
+        $transfersIn = $this->transferTotals($tenantId, 'toFundsAccountId', $asOf);
+        $loans = $this->outstandingLoanTotals($tenantId, $asOf);
 
         return $accounts->mapWithKeys(function (FundsAccount $account) use ($payments, $expenses, $transfersOut, $transfersIn, $loans) {
             $a = (float) ($payments[$account->id] ?? 0);
@@ -74,12 +74,10 @@ class FundsAccountBalanceCalculator
      *
      * @return array<string, float>
      */
-    public function outstandingLoanTotals(string $tenantId, ?Carbon $startDate, ?Carbon $asOf = null): array
+    public function outstandingLoanTotals(string $tenantId, ?Carbon $asOf = null): array
     {
         $loans = MemberLoan::query()
             ->where('tenantId', $tenantId)
-            ->when($startDate, fn ($q) => $q->whereDate('loanDate', '>=', $startDate->toDateString()))
-            ->when($asOf, fn ($q) => $q->whereDate('loanDate', '<=', $asOf->toDateString()))
             ->get(['id', 'fundsAccountId', 'amount']);
 
         if ($loans->isEmpty()) {
@@ -89,7 +87,6 @@ class FundsAccountBalanceCalculator
         $repaid = Payment::query()
             ->where('tenantId', $tenantId)
             ->whereNotNull('loanId')
-            ->where('status', 'paid')
             ->where('code', PaymentCode::DEBT_REPAYMENT)
             ->select('loanId', DB::raw('SUM(amount) as total'))
             ->groupBy('loanId')
@@ -104,28 +101,26 @@ class FundsAccountBalanceCalculator
         return $totals;
     }
 
-    public function totalOutstandingLoans(string $tenantId, ?Carbon $startDate): float
+    public function totalOutstandingLoans(string $tenantId): float
     {
-        return round(array_sum($this->outstandingLoanTotals($tenantId, $startDate)), 2);
+        return round(array_sum($this->outstandingLoanTotals($tenantId)), 2);
     }
 
-    public function totalPendingExpenses(string $tenantId, ?Carbon $startDate): float
+    public function totalPendingExpenses(string $tenantId): float
     {
         return round((float) DB::table('Expense')
             ->where('tenantId', $tenantId)
             ->whereIn('status', self::PENDING_EXPENSE_STATUSES)
-            ->when($startDate, fn ($q) => $q->where('date', '>=', $startDate->toDateString()))
             ->sum('amount'), 2);
     }
 
     /**
      * Outstanding = debt amount minus every linked expense (same rule as ExpenseDebtRepository).
      */
-    public function totalOutstandingExpenseDebt(string $tenantId, ?Carbon $startDate): float
+    public function totalOutstandingExpenseDebt(string $tenantId): float
     {
         $debts = ExpenseDebt::query()
             ->where('tenantId', $tenantId)
-            ->when($startDate, fn ($q) => $q->whereDate('date', '>=', $startDate->toDateString()))
             ->get(['id', 'amount']);
 
         if ($debts->isEmpty()) {
@@ -149,7 +144,7 @@ class FundsAccountBalanceCalculator
      *
      * @return array<string, float>
      */
-    private function paymentTotals(string $tenantId, ?Carbon $startDate, Carbon $asOf, ?string $depositId): array
+    private function paymentTotals(string $tenantId, Carbon $asOf, ?string $depositId): array
     {
         $auxPeriods = PaymentAux::query()
             ->selectRaw('paymentId, MAX(year * 12 + month) as period')
@@ -162,10 +157,8 @@ class FundsAccountBalanceCalculator
             ->join('Payment as p', 'p.id', '=', 'pb.paymentId')
             ->leftJoinSub($auxPeriods, 'pa', 'pa.paymentId', '=', 'p.id')
             ->where('p.tenantId', $tenantId)
-            ->where('p.status', 'paid')
             ->where('p.code', '!=', PaymentCode::DEBT_REPAYMENT)
             ->where('p.date', '<=', $asOf)
-            ->when($startDate, fn ($q) => $q->where('p.date', '>=', $startDate->toDateString()))
             ->select('pb.fundsAccountId', 'pa.period')
             ->selectRaw('SUM(pb.amount) as amount')
             ->groupBy('pb.fundsAccountId', 'pa.period')
@@ -185,14 +178,13 @@ class FundsAccountBalanceCalculator
      *
      * @return array<string, float>
      */
-    private function expenseTotals(string $tenantId, ?Carbon $startDate, Carbon $asOf): array
+    private function expenseTotals(string $tenantId, Carbon $asOf): array
     {
         return ExpenseSourceOfFunds::query()
             ->from('ExpenseSourceOfFunds as es')
             ->join('Expense as e', 'e.id', '=', 'es.expenseId')
             ->where('e.tenantId', $tenantId)
             ->where('e.date', '<=', $asOf)
-            ->when($startDate, fn ($q) => $q->where('e.date', '>=', $startDate->toDateString()))
             ->where(fn ($q) => $q->whereNull('e.status')->orWhereNotIn('e.status', self::PENDING_EXPENSE_STATUSES))
             ->select('es.fundsAccountId')
             ->selectRaw('SUM(es.amount) as amount')
@@ -205,12 +197,11 @@ class FundsAccountBalanceCalculator
     /**
      * @return array<string, float>
      */
-    private function transferTotals(string $tenantId, string $column, ?Carbon $startDate, Carbon $asOf): array
+    private function transferTotals(string $tenantId, string $column, Carbon $asOf): array
     {
         return FundsTransfer::query()
             ->where('tenantId', $tenantId)
             ->where('date', '<=', $asOf)
-            ->when($startDate, fn ($q) => $q->where('date', '>=', $startDate->toDateString()))
             ->select($column)
             ->selectRaw('SUM(amount) as amount')
             ->groupBy($column)

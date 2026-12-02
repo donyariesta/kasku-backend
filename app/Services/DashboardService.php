@@ -30,7 +30,7 @@ class DashboardService
     public function financialOverview(string $tenantId): array
     {
         $start = $this->collectionStartDate($tenantId);
-        $balances = $this->calculator->balances($tenantId, $start);
+        $balances = $this->calculator->balances($tenantId);
 
         $public = $this->calculator->sumBalances($balances, fn ($a) => $a['isPublic']);
         $private = $this->calculator->sumBalances($balances, fn ($a) => $a['isPrivate']);
@@ -43,16 +43,16 @@ class DashboardService
             'privateBalance' => $private,
             'depositBalance' => $deposit,
             'totalBalance' => round($public + $private + $deposit, 2),
-            'memberLoanOutstanding' => $this->calculator->totalOutstandingLoans($tenantId, $start),
-            'pendingExpenses' => $this->calculator->totalPendingExpenses($tenantId, $start),
-            'expenseDebtOutstanding' => $this->calculator->totalOutstandingExpenseDebt($tenantId, $start),
+            'memberLoanOutstanding' => $this->calculator->totalOutstandingLoans($tenantId),
+            'pendingExpenses' => $this->calculator->totalPendingExpenses($tenantId),
+            'expenseDebtOutstanding' => $this->calculator->totalOutstandingExpenseDebt($tenantId),
         ];
     }
 
     /** Section D: [l1], [l2] */
     public function fundAccountDetails(string $tenantId): array
     {
-        $balances = $this->calculator->balances($tenantId, $this->collectionStartDate($tenantId));
+        $balances = $this->calculator->balances($tenantId);
         $format = fn (Collection $items) => $items
             ->filter(fn ($a) => $a['active'] || abs($a['balance']) > 0)
             ->map(fn ($a) => ['id' => $a['id'], 'name' => $a['name'], 'balance' => $a['balance']])
